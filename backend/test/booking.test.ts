@@ -81,6 +81,21 @@ describe('no double booking', () => {
     expect(await count("status='HELD'")).toBe(3);
   });
 
+  it('sells each ticket at most once when 400 users buy and pay at the same time', async () => {
+    const replies = await Promise.all(
+      Array.from({ length: 400 }, async (_, i) => {
+        // Everyone goes for one of the 100 seats plus a standing ticket, so demand far exceeds supply.
+        const held = await hold(user(i), [(i % 100) + 1], 1);
+        return held.status === 201 ? pay(user(i), held.body.id) : held;
+      }),
+    );
+    expect(replies.every((r) => [200, 409].includes(r.status))).toBe(true);
+    const bought = replies.filter((r) => r.status === 200).flatMap((r) => r.body.items.map((x: any) => x.ticketId));
+    expect(new Set(bought).size).toBe(bought.length);
+    expect(await count("status='SOLD'")).toBe(bought.length);
+    expect(await count("status='SOLD' AND tier <> 'GA'")).toBe(100);
+  }, 30_000);
+
   it('allows only one active order per user', async () => {
     const replies = await Promise.all([hold(user(1), [1]), hold(user(1), [2]), hold(user(1), [3])]);
     expect(replies.filter((r) => r.status === 201)).toHaveLength(1);
