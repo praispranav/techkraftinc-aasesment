@@ -1,0 +1,44 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: tickets
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d tickets']
+      interval: 2s
+      retries: 30
+
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgres://postgres:postgres@db:5432/tickets
+      HOLD_SECONDS: ${HOLD_SECONDS:-300}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  web:
+    build: ./frontend
+    ports:
+      - '${WEB_PORT:-3000}:80'
+    depends_on:
+      - api
+
+  # docker compose run --rm test
+  test:
+    build:
+      context: ./backend
+      target: build
+    profiles: [test]
+    command: npm test
+    environment:
+      TEST_ADMIN_URL: postgres://postgres:postgres@db:5432/postgres
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  db-data:
