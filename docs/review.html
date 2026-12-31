@@ -1,0 +1,168 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>RoundStage: review and scaling design</title>
+<style>
+@page{size:A4;margin:16mm 14mm}
+body{font:10.5pt/1.45 -apple-system,Helvetica,Arial,sans-serif;color:#1a1b22}
+h1{font-size:21pt;margin:0 0 4px}h2{font-size:14pt;border-bottom:2px solid #1a1b22;padding-bottom:3px;margin:20px 0 8px;break-after:avoid}h3{font-size:11.5pt;margin:14px 0 4px;break-after:avoid}
+table{width:100%;border-collapse:collapse;margin:6px 0;font-size:9.5pt}th,td{border:1px solid #c8c5cb;padding:4px 6px;text-align:left;vertical-align:top}th{background:#eef0ff}tr{break-inside:avoid}
+pre{background:#f4f3f8;border-radius:6px;padding:10px;font-size:8.6pt;line-height:1.35;break-inside:avoid;white-space:pre-wrap}
+.hi{color:#93000b;font-weight:600}.note{background:#fef3c7;border-radius:6px;padding:8px 10px}li{margin:3px 0}
+</style></head><body>
+<h1>RoundStage: review, failure cases and scaling design</h1>
+<p>Concert ticket booking: React + TypeScript, Node.js + TypeScript, PostgreSQL. Status on 30 December 2026.</p>
+<p class="note">Sections 1 to 5 describe the code in this repository. Section 6 is a design: none of it is built or load tested.</p>
+
+<h2>1. Current state</h2>
+<ul>
+<li>Buyers choose rows and quantities, not seats. Side by side means up to 5 in a row, the rest in the nearest row; split stays within the row.</li>
+<li>Above 20% free, buyers see proposed seats before paying. If one has gone, they are not charged and confirm new ones.</li>
+<li>Every ticket has its own downloadable QR code.</li>
+<li>A small waiting room switches on by itself when checkouts arrive faster than 25 a second (per instance).</li>
+<li>200 VIP ($100), 500 Front Row ($50), 1,000 general admission ($10). Up to 10 tickets per order.</li>
+<li>While 20% or more of a tier is free nothing is held: seats are assigned at payment. Under 20%, tickets are held for 5 minutes. Payment is simulated; after a failure the buyer can retry.</li>
+<li>General admission can be added from the map. On phones a section tap leads to large row buttons.</li>
+<li>Below 20% left in a seated tier, a user can hold the same seat only twice without buying it.</li>
+<li>30 automated tests pass. A local smoke run (50 holds, 20 at a time, one laptop) gave p50 44 ms and p95 200 ms. This is not a load test.</li>
+</ul>
+<h3>Fixed in the latest round</h3>
+<table><tr><th>Bug</th><th>What the user saw</th><th>Fix</th></tr>
+<tr><td>Countdown restarted after leaving checkout</td><td>More time shown than really left</td><td>Count down to one fixed end time</td></tr>
+<tr><td>Releasing a paid order succeeded</td><td>"Released" although charged</td><td>Refused: already paid</td></tr>
+<tr><td>Released order called "expired"; hold released elsewhere stayed on screen</td><td>Wrong message, stale checkout</td><td>Correct message; screen closes</td></tr>
+<tr><td>Standing count could exceed what was left</td><td>Order refused at the last step</td><td>Count lowered with a notice</td></tr>
+<tr><td>700 seats were 700 Tab stops</td><td>Keyboard users stuck</td><td>Replaced by 12 row buttons</td></tr>
+<tr><td>Hold time, prices and event name typed into the screen</td><td>Could disagree with the server</td><td>Read from the API</td></tr>
+<tr><td>Dropped database connection could stop the API</td><td>Site down</td><td>Error handled, services restart</td></tr>
+<tr><td>Web proxy could keep the API's old address</td><td>Errors after an API restart</td><td>Address looked up again</td></tr>
+<tr><td>No index for past bookings; seed and schema re-run on each start</td><td>Slower "My tickets" as data grows</td><td>Index; each migration runs once</td></tr></table>
+
+<h2>2. User experience issues still open</h2>
+<table><tr><th>Priority</th><th>Issue a user can hit</th><th>Suggestion</th></tr>
+<tr><td class="hi">High</td><td>Only 10 country codes, Nepal first. Others cannot log in with their number.</td><td>Full country list, preselected by locale</td></tr>
+<tr><td>Low</td><td>The downloadable QR ticket holds only the booking id; nothing scans or verifies it, and no email or SMS is sent.</td><td>A check-in endpoint and a confirmation message</td></tr>
+<tr><td class="hi">High</td><td>No cancel or refund.</td><td>Refund window with a clear policy</td></tr>
+<tr><td>Medium</td><td>Buyers cannot choose an exact seat, only a row.</td><td>Let them ask for an aisle or centre seat</td></tr>
+<tr><td>Medium</td><td>A held order cannot be edited. Releasing and reselecting risks losing seats and counts towards the two-hold limit.</td><td>"Change seats" that swaps in one step</td></tr>
+<tr><td>Medium</td><td>Selection is lost on page refresh.</td><td>Save it on the device</td></tr>
+<tr><td>Medium</td><td>Seat state can be 3 seconds old, so a chosen row may no longer fit the group.</td><td>Push updates (server-sent events)</td></tr>
+<tr><td>Medium</td><td>Login dialog does not keep keyboard focus inside it.</td><td>Use a native dialog element</td></tr>
+<tr><td>Low</td><td>Standing tickets are shown as "GA 1", which looks like a seat number.</td><td>Show "General admission x 2"</td></tr>
+<tr><td>Low</td><td>Time and money formats are US English only.</td><td>Translations and local time alongside venue time</td></tr></table>
+
+<h2>3. Flaws a hiring reviewer is likely to raise</h2>
+<table><tr><th>Severity</th><th>Flaw</th><th>What production needs</th></tr>
+<tr><td class="hi">Critical</td><td>No real authentication. Anyone who sends another person's number can see their bookings and pay or release their hold.</td><td>OTP and signed sessions. The brief allows no auth, so state this plainly.</td></tr>
+<tr><td class="hi">High</td><td>Per-user limits are bypassed with new numbers. The rate limit is per IP, in one process's memory.</td><td>Verified identity; shared limits at the edge or in Redis; bot protection</td></tr>
+<tr><td class="hi">High</td><td>Payment is simulated. A real gateway can charge and then fail to confirm.</td><td>Authorise, confirm seats, then capture; webhooks and reconciliation</td></tr>
+<tr><td class="hi">High</td><td>Every client downloads all 700 seats every 3 seconds (78 KB, 7.4 KB compressed). At 50,000 users that is about 16,700 requests and 120 MB a second.</td><td>Cache for 1 second at the edge; send only changes</td></tr>
+<tr><td>Medium</td><td>Each seated hold counts free tickets across both seated tiers.</td><td>Keep a counter or cache the figure</td></tr>
+<tr><td>Medium</td><td>Idempotency keys and hold-attempt rows are never deleted.</td><td>Scheduled clean-up</td></tr>
+<tr><td>Medium</td><td>No metrics, request ids, alerts, CI pipeline, linting or frontend tests.</td><td>Add them before launch</td></tr>
+<tr><td>Medium</td><td>No HTTPS or security headers; the database password sits in the compose file.</td><td>TLS, headers, a secret manager</td></tr>
+<tr><td>Low</td><td>One event, with prices and inventory fixed in a seed file.</td><td>Events table and admin tool</td></tr></table>
+
+<h2>4. When things go wrong: what happens</h2>
+<p>"Tested" means an automated test covers it. "By design" means the code handles it but no test proves it.</p>
+<table><tr><th>Situation</th><th>What the system does</th><th>Proof</th></tr>
+<tr><td>50 people take one seat at once</td><td>One wins; the rest are told it was taken</td><td>Tested</td></tr>
+<tr><td>400 people buy and pay at once</td><td>No ticket sold twice</td><td>Tested</td></tr>
+<tr><td>Overlapping multi-row orders</td><td>All seats or none</td><td>Tested</td></tr>
+<tr><td>Group must sit together but no block is free</td><td>Refused, with the largest block size; buyer may allow a split</td><td>Tested</td></tr>
+<tr><td>Row cannot fit the group</td><td>Refused, with the number left</td><td>Tested</td></tr>
+<tr><td>More standing tickets wanted than exist</td><td>Refused; never oversold</td><td>Tested</td></tr>
+<tr><td>Second order while one is held</td><td>Refused</td><td>Tested</td></tr>
+<tr><td>Double click on pay</td><td>One payment; the other is told to wait</td><td>Tested</td></tr>
+<tr><td>Same request key for a different request</td><td>Refused</td><td>Tested</td></tr>
+<tr><td>Payment fails</td><td>Not charged; retry. Held tickets stay held until the timer ends</td><td>Tested</td></tr>
+<tr><td>Nothing held and many pay for one row</td><td>Seats go in payment order; the rest are not charged</td><td>Tested</td></tr>
+<tr><td>Hold expires, then user pays</td><td>Refused, not charged; seat is free for others</td><td>Tested</td></tr>
+<tr><td>Hold expires while payment runs</td><td>Nothing is sold</td><td>Tested</td></tr>
+<tr><td>Third hold of a scarce seat</td><td>Refused</td><td>Tested</td></tr>
+<tr><td>Using another user's order id</td><td>Not found</td><td>Tested</td></tr>
+<tr><td>Releasing a paid order, or paying a released one</td><td>Refused with the reason</td><td>Tested</td></tr>
+<tr><td>More than 10, zero, or duplicate seats</td><td>Refused</td><td>Tested</td></tr>
+<tr><td>Network drops during hold or payment</td><td>Retried with the same key, so it cannot run twice</td><td>By design</td></tr>
+<tr><td>Page closed or refreshed during checkout</td><td>The hold is reloaded from the server with its real time left</td><td>By design</td></tr>
+<tr><td>Someone else takes a selected seat</td><td>Removed from the selection with a notice</td><td>By design</td></tr>
+<tr><td>API crashes during a payment</td><td>Another attempt is allowed after 30 s; an unpaid hold expires</td><td>By design</td></tr>
+<tr><td>Database restarts</td><td>API keeps running and reconnects</td><td>Checked by hand</td></tr>
+<tr><td>Too many writes from one address</td><td>"Please wait a minute"</td><td>By design</td></tr></table>
+<p><b>Not handled:</b> a real charge that succeeds without confirmation, losing a whole zone or region (one database here), surges across many instances (the waiting room is per instance), and bots (no captcha).</p>
+
+<h2>5. How double-booking is prevented</h2>
+<p>The buyer names a row. The free seats of that row are locked (<code>SELECT ... FOR UPDATE</code>), chosen, then claimed:</p>
+<pre>UPDATE tickets SET status='HELD', order_id=$1, hold_expires_at=now()+interval
+ WHERE id=$2 AND (status='AVAILABLE' OR (status='HELD' AND hold_expires_at &lt;= now()))</pre>
+<p>PostgreSQL locks the row. A competing update waits, checks the condition again and matches nothing. While there is plenty of stock this claim happens at payment time, in the same transaction that sells the seats; under 20% it happens first, as a 5-minute hold. Payment runs with no transaction open.</p>
+
+<h2>6. International scale (design only)</h2>
+<p>Targets: 1M daily users, 50,000 at peak, booking p95 under 500 ms, 99.99% availability (about 52 minutes of downtime a year, 4.3 a month).</p>
+<h3>6.1 Technology (AWS example)</h3>
+<table><tr><th>Layer</th><th>Choice</th><th>Why</th></tr>
+<tr><td>Static files, edge cache</td><td>CloudFront</td><td>Served near users worldwide</td></tr>
+<tr><td>Protection</td><td>WAF, bot control, virtual waiting room that activates on request rate or p95 latency, with a captcha while active</td><td>Admits buyers at a rate the database can take</td></tr>
+<tr><td>Routing</td><td>Route 53 and an Application Load Balancer</td><td>Health checks, spread across zones</td></tr>
+<tr><td>API</td><td>This Node.js service on ECS Fargate, 3 zones, auto-scaled</td><td>Keeps no state, so add copies</td></tr>
+<tr><td>Connections</td><td>RDS Proxy or PgBouncer</td><td>Thousands of app connections share a few database ones</td></tr>
+<tr><td>Database</td><td>Aurora PostgreSQL: one writer, replicas in two other zones</td><td>One authority for each ticket; same SQL as today</td></tr>
+<tr><td>Cache and limits</td><td>ElastiCache for Redis, Multi-AZ</td><td>Availability reads and shared rate limits, never ownership</td></tr>
+<tr><td>Background work</td><td>SQS and workers</td><td>Email, QR codes, payment reconciliation</td></tr>
+<tr><td>Payments</td><td>A provider such as Stripe</td><td>Authorise and capture, signed webhooks</td></tr>
+<tr><td>Observability</td><td>CloudWatch and OpenTelemetry</td><td>p95, errors, lock waits, alerts</td></tr></table>
+
+<h3>6.2 Zones and database connections</h3>
+<pre>                    Users worldwide
+                          |
+             CloudFront + WAF + waiting room
+                          |
+              Application Load Balancer
+        +-----------------+-----------------+
+     Zone A             Zone B            Zone C
+     API tasks          API tasks         API tasks ----&gt; Redis (primary + replica)
+        +-----------------+-----------------+
+                 RDS Proxy (spans zones)
+          writes |                      | reads that may be slightly old
+          Aurora WRITER (zone A)     Aurora REPLICAS (zones B, C)
+          \_______ one shared storage volume, 6 copies over 3 zones _______/
+                          |
+          Aurora Global Database (asynchronous) ----&gt; standby region</pre>
+<ul>
+<li>Every API copy, in every zone, connects to the proxy. The proxy sends writes to the single writer, wherever it is.</li>
+<li>If the writer's zone fails, a replica is promoted, typically within a minute. The cluster address stays the same; clients retry with the same request key.</li>
+<li>Holds, payments and "my order" read from the writer. Only availability may use replicas or cache.</li>
+<li>A second region serves disaster recovery. Asynchronous copies can lose the last moments of data, so after a region failover reconcile with the payment provider before selling again.</li>
+<li>Do not run two writing regions: the same seat could be sold in both.</li>
+</ul>
+
+<h3>6.3 API data flow</h3>
+<p><b>Viewing seats</b></p>
+<pre>1 Browser -&gt; CloudFront: GET /api/tickets
+2 Cached copy under 1 s old? return it
+3 else load balancer -&gt; API -&gt; Redis
+4 Redis miss -&gt; read replica -&gt; fill Redis
+  "Yours" is added per user from /api/orders, so the seat list can be shared.</pre>
+<p><b>Holding tickets</b> (only when under 20% is free; otherwise steps 4 and 5 happen at payment)</p>
+<pre>1 Waiting room gives the browser a pass
+2 POST /api/orders with Idempotency-Key -&gt; WAF -&gt; load balancer -&gt; API in any zone
+3 API -&gt; proxy -&gt; writer: save the key (a repeat gets the stored answer)
+4 One transaction: create order, lock the row, assign and claim seats, save answer, commit
+5 Commit is durable across zones before "held" is returned
+6 API publishes the change; cache and other browsers update</pre>
+<p><b>Paying</b></p>
+<pre>1 POST /api/orders/:id/pay -&gt; order HOLDING -&gt; PAYING (one attempt only)
+2 Provider authorises the card (no database transaction open)
+3 One transaction: sell all tickets if still held and unexpired
+4 Success: capture the money, queue email and QR code
+  Failure: cancel the authorisation; nothing is sold
+5 Webhooks and a reconciliation job repair anything interrupted</pre>
+<p>Note: today's code returns "yours" inside the seat list, so sharing that list from a cache needs the small change in the first flow.</p>
+
+<h3>6.4 Meeting the targets</h3>
+<ul>
+<li><b>Peak load:</b> 1,700 tickets against 50,000 buyers means most requests end in "sold out". Answer those from cache.</li>
+<li><b>Latency:</b> writes go to one region, so distant users pay network time. Choose the region near most buyers and load test from far away against the 500 ms target.</li>
+<li><b>Availability:</b> 3 zones, rolling deploys, health checks, time-outs, and failover drills. 99.99% also depends on the payment provider, so queue retries rather than fail.</li>
+<li><b>Privacy and money:</b> encrypt data, keep card details with the provider, and follow data laws where buyers live. The brief limits prices to USD.</li>
+</ul>
+<h3>6.5 Order of work</h3>
+<ol><li>OTP login and a real payment provider</li><li>Shared rate limits, availability cache, smaller updates</li><li>Deploy to 3 zones with a managed database and proxy</li><li>Metrics, alerts, then load and failover tests</li><li>Waiting room, then a standby region</li></ol>
+</body></html>

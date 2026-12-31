@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { api } from './api';
+import { api } from '../../api/client';
 
 const CODES = [
   ['+977', 'Nepal'], ['+91', 'India'], ['+1', 'US / Canada'], ['+44', 'UK'], ['+61', 'Australia'],

@@ -1,4 +1,4 @@
-/** An expected failure that is safe to show to the user. */
+/** An expected domain or validation failure that is safe to return to the client. */
 export class AppError extends Error {
   constructor(
     public status: number,

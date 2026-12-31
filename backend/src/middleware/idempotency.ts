@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type pg from 'pg';
-import { pool } from './db.js';
-import { AppError } from './errors.js';
+import { pool } from '../db/pool.js';
+import { AppError } from '../shared/errors.js';
 
 export interface Reply {
   status: number;
@@ -27,6 +27,7 @@ export async function idempotent(
   if (!key || key.length > 100) {
     throw new AppError(400, 'IDEMPOTENCY_KEY_REQUIRED', 'An Idempotency-Key header is required.');
   }
+
   const hash = createHash('sha256').update(JSON.stringify(request)).digest('hex');
   const inserted = await pool.query(
     `INSERT INTO idempotency_keys (user_id, key, request_hash) VALUES ($1,$2,$3)
@@ -43,7 +44,9 @@ export async function idempotent(
     if (existing && existing.request_hash !== hash) {
       throw new AppError(422, 'IDEMPOTENCY_KEY_REUSED', 'This key was already used for a different request.');
     }
-    if (existing?.response_status) return { status: existing.response_status, body: existing.response_body };
+    if (existing?.response_status) {
+      return { status: existing.response_status, body: existing.response_body };
+    }
     // No reply yet: either still running, or the process died. Take over only when stale.
     const takeover = await pool.query(
       `UPDATE idempotency_keys SET created_at = now()
@@ -71,7 +74,10 @@ export async function idempotent(
       await store(pool, { status: error.status, body: error.toBody() });
     } else {
       // Unknown failure: forget the key so the client can safely try again.
-      await pool.query('DELETE FROM idempotency_keys WHERE user_id=$1 AND key=$2 AND response_status IS NULL', [userId, key]);
+      await pool.query(
+        'DELETE FROM idempotency_keys WHERE user_id=$1 AND key=$2 AND response_status IS NULL',
+        [userId, key],
+      );
     }
     throw error;
   }

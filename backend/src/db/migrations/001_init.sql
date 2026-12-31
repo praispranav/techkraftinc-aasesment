@@ -1,4 +1,3 @@
-export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS orders (
   id              uuid PRIMARY KEY,
   user_id         text NOT NULL,
@@ -10,6 +9,7 @@ CREATE TABLE IF NOT EXISTS orders (
   created_at      timestamptz NOT NULL DEFAULT now(),
   confirmed_at    timestamptz
 );
+
 -- The database itself guarantees one active order per user, even across API instances.
 CREATE UNIQUE INDEX IF NOT EXISTS one_active_order_per_user
   ON orders (user_id) WHERE status IN ('HOLDING','PAYING');
@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS tickets (
   CHECK (status = 'AVAILABLE' OR order_id IS NOT NULL),
   CHECK (status <> 'HELD' OR hold_expires_at IS NOT NULL)
 );
+
 CREATE INDEX IF NOT EXISTS tickets_order ON tickets (order_id);
 CREATE INDEX IF NOT EXISTS tickets_tier_status ON tickets (tier, status);
 
@@ -55,18 +56,3 @@ CREATE TABLE IF NOT EXISTS idempotency_keys (
   created_at      timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (user_id, key)
 );
-`;
-
-// VIP rows A (12) and B (18), Front Row rows C (30) and D (40), then 200 GA tickets.
-export const SEED = `
-INSERT INTO tickets (id, tier, row_label, seat_number, label, price_cents)
-SELECT row_number() OVER (ORDER BY r.ord, n), r.tier, r.row_label, n,
-       r.prefix || ' ' || r.row_label || n, r.price
-FROM (VALUES (1,'VIP','VIP','A',12,10000), (2,'VIP','VIP','B',18,10000),
-             (3,'FRONT_ROW','Front Row','C',30,5000), (4,'FRONT_ROW','Front Row','D',40,5000))
-     AS r(ord, tier, prefix, row_label, seats, price),
-     generate_series(1, r.seats) AS n;
-
-INSERT INTO tickets (id, tier, row_label, seat_number, label, price_cents)
-SELECT 100 + n, 'GA', NULL, n, 'GA ' || n, 1000 FROM generate_series(1, 200) AS n;
-`;

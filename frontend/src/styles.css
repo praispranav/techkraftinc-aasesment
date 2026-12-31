@@ -57,32 +57,41 @@ main { max-width: 1160px; margin: 0 auto; padding: 16px; }
 .dot.front { background: var(--front-bg); border-color: var(--front-line); }
 .dot.selected { background: #000; border-color: #000; color: #fff; }
 .dot.held { background: #e8e7f1; border: 2px dashed #77767b; }
-.dot.sold { background: #d4d2d8; border-color: #b0adb4; }
+.dot.sold { background: #a9a7ae; border-color: #a9a7ae; }
 .zoom { display: flex; gap: 4px; } .zoom button { min-width: 44px; }
 .map-scroll { overflow: auto; }
 .map { position: relative; margin: 0 auto; }
 .map svg { display: block; width: 100%; height: auto; user-select: none; }
 .band { fill: none; }
-.band.vip { stroke: var(--vip-bg); stroke-width: 68; }
-.band.front { stroke: var(--front-bg); stroke-width: 84; }
-.band.ga { stroke: #c5ffc8; stroke-width: 44; }
+.band.vip { stroke: var(--vip-bg); stroke-width: 112; }
+.band.front { stroke: var(--front-bg); stroke-width: 150; }
+.band.ga { stroke: #c5ffc8; stroke-width: 56; cursor: pointer; }
+.band.ga:hover { stroke: #9ff5a6; }
+.band.ga.chosen { stroke: #4fd66a; }
+.band.ga.full { stroke: #d4d2d8; cursor: not-allowed; }
+.ga-text { cursor: pointer; }
+.phone-only { display: none; }
 .stage { fill: var(--ink); }
 .map text { text-anchor: middle; font-size: 15px; font-weight: 600; letter-spacing: 1px; }
 .stage-text { fill: #fff; } .ga-text { fill: var(--ga); } .backstage { fill: var(--muted); }
-.seat { cursor: pointer; }
-.seat circle { stroke-width: 2; transition: r .1s; }
+.seat circle { stroke-width: 2; }
 .seat path { fill: none; stroke-width: 2.5; stroke-linecap: round; }
 .seat.vip circle { fill: var(--vip-bg); stroke: var(--vip-line); }
 .seat.front circle { fill: var(--front-bg); stroke: var(--front-line); }
-.seat.selected circle, .seat.yours circle { fill: #000; stroke: #fff; }
-.seat.selected path { stroke: #fff; }
+.seat.yours circle { fill: #000; stroke: #fff; }
 .seat.held circle { fill: #e8e7f1; stroke: #77767b; stroke-dasharray: 3 2.5; }
-.seat.sold circle { fill: #d4d2d8; stroke: #b0adb4; }
-.seat.sold path { stroke: #55535a; }
-.seat.held, .seat.sold, .seat.yours { cursor: not-allowed; }
-.seat:hover circle, .seat:focus-visible circle { r: 15px; }
-.seat:focus { outline: none; }
-.seat:focus-visible circle { stroke: #000; stroke-width: 4; }
+.seat.sold circle { fill: #a9a7ae; stroke: #a9a7ae; }
+.row-hit { fill: none; stroke: transparent; stroke-width: 21; cursor: pointer; }
+.row-hit:hover { stroke: rgb(0 0 0 / .15); }
+.row-hit.chosen { stroke: rgb(0 0 0 / .45); }
+.row-hit.full { cursor: not-allowed; }
+.map .row-letter { font-size: 13px; fill: var(--muted); }
+.row-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.row-picker strong { flex: 0 0 90px; }
+.row-picker button { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 68px; padding: 2px 8px; }
+.row-picker button[aria-pressed='true'] { background: #000; border-color: #000; color: #fff; }
+.together { border: 1px solid var(--line); border-radius: 12px; margin: 8px 0; padding: 4px 12px 8px; }
+.together label { display: flex; align-items: center; gap: 8px; min-height: 36px; }
 .tooltip { position: absolute; transform: translate(-50%, calc(-100% - 16px)); pointer-events: none; display: flex; flex-direction: column; white-space: nowrap; background: var(--ink); color: #fff; font-size: 12px; line-height: 1.6; padding: 8px 12px; border-radius: 10px; z-index: 5; }
 
 .ga-picker { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--ga-bg); border-radius: 12px; padding: 12px; margin-top: 12px; }
@@ -112,3 +121,20 @@ main { max-width: 1160px; margin: 0 auto; padding: 16px; }
   .top .brand { font-size: 19px; }
   .top button { padding: 0 6px; font-size: 14px; }
 }
+
+.ticket-qrs { list-style: none; padding: 0; margin: 12px 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
+.ticket-qrs li { display: grid; justify-items: center; gap: 6px; }
+
+/* Last, so these override the base row and map styles. */
+@media (max-width: 700px) {
+  .phone-only { display: block; }
+  .map text.ga-text { font-size: 26px; }
+  .row-picker strong { flex-basis: 100%; }
+  .row-picker button { flex: 1 1 30%; min-height: 64px; }
+}
+/* A long row name keeps one line; its controls drop below it when the card is narrow. */
+.lines li { flex-wrap: wrap; }
+.lines li > span:first-child { white-space: nowrap; }
+.lines li > span:last-child { margin-left: auto; }
+.stepper input { width: 72px; min-height: 44px; border: 1px solid var(--line); border-radius: 12px; text-align: center; font: inherit; font-weight: 600; font-size: 18px; }
+.line-detail { display: block; }

@@ -1,6 +1,7 @@
 import { createApp } from './app.js';
-import { config } from './config.js';
-import { migrate, pool } from './db.js';
+import { config } from './config/env.js';
+import { migrate } from './db/migrate.js';
+import { pool } from './db/pool.js';
 
 await migrate();
 const server = createApp().listen(config.port, () => console.log(`API listening on :${config.port}`));

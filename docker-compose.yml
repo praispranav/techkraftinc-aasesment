@@ -1,6 +1,7 @@
 services:
   db:
     image: postgres:17-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: tickets
@@ -13,19 +14,27 @@ services:
 
   api:
     build: ./backend
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://localhost:4000/api/health').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 3s
+      retries: 20
     environment:
       DATABASE_URL: postgres://postgres:postgres@db:5432/tickets
       HOLD_SECONDS: ${HOLD_SECONDS:-300}
+      WAITING_ROOM_PER_SECOND: ${WAITING_ROOM_PER_SECOND:-25}
     depends_on:
       db:
         condition: service_healthy
 
   web:
     build: ./frontend
+    restart: unless-stopped
     ports:
       - '${WEB_PORT:-3000}:80'
     depends_on:
-      - api
+      api:
+        condition: service_healthy
 
   # docker compose run --rm test
   test:
